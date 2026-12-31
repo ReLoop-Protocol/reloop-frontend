@@ -4,22 +4,33 @@ import {
   CircleHelp, Clock3, Cpu, ExternalLink, FileCheck2, Fingerprint, Globe2,
   Leaf, Plus, RefreshCw, Search, ShieldCheck, Smartphone, Wallet, Wrench
 } from "lucide-react";
-import {
-  Contract, Networks, rpc, scValToNative, nativeToScVal, TransactionBuilder, contract, StrKey, Address
-} from "@stellar/stellar-sdk";
-import {
-  getNetworkDetails, isConnected, requestAccess, signAuthEntry, signTransaction
-} from "@stellar/varial-sdk";
 import "./App.css";
 
 const CONTRACT_ID = "CBAJKUFINXCFRMAOLGA73SU3RTJCVEWLLWS4YYYXGMSM2NKCIVAIVZWA";
-const NETWORK_PASSPHRASE = Networks.TESTNET;
+const NETWORK_PASSPHRASE = "Test SDF Network ; September 2015";
 const RPC_URL = "https://soroban-testnet.stellar.org";
 const EXPLORER_URL = `https://stellar.expert/explorer/testnet/contract/${CONTRACT_ID}`;
 const DEMO_PRODUCT_ID = "RELOOP-DEMO-001";
 const READ_ACCOUNT = "GBN46JMIEW7LYL577YGM64MKIV475LNJ3TKWCLBT25VWOEWUMTRF7T67";
 const TECHNICIAN_ACCOUNT = "GBYYCHBXFPCWUX6UQ2EU6KLJXZMJMBTRNV5VM52LUQKUXBYZEQS4VGNR";
 const ISSUER_ACCOUNT = "GAUKPJ3H5Z7NALHA4OJINEVHPWTSL62XQSSUHMY5FHEDJTMPN72FKIL2";
+
+let stellarReadPromise: Promise<typeof import("./stellar-read")> | undefined;
+let stellarWritePromise: Promise<typeof import("./stellar-write")> | undefined;
+function loadStellarReadSdk() {
+  stellarReadPromise ??= import("./stellar-read");
+  return stellarReadPromise;
+}
+function loadStellarWriteSdk() {
+  stellarWritePromise ??= import("./stellar-write");
+  return stellarWritePromise;
+}
+
+let varialSdkPromise: Promise<typeof import("@stellar/varial-sdk")> | undefined;
+function loadVarialSdk() {
+  varialSdkPromise ??= import("@stellar/varial-sdk");
+  return varialSdkPromise;
+}
 
 type Product = {
   id: string; name: string; category: string; maker: string; owner: string;
@@ -62,7 +73,8 @@ function shortAddress(value: string) {
 }
 
 async function simulateRead(method: string, args: any[] = []) {
-  const server = new rpc.Server(RPC_URL);
+  const { Contract, RpcServer, scValToNative, TransactionBuilder } = await loadStellarReadSdk();
+  const server = new RpcServer(RPC_URL);
   const account = await server.getAccount(READ_ACCOUNT);
   const contract = new Contract(CONTRACT_ID);
   const tx = new TransactionBuilder(account, {
@@ -80,6 +92,7 @@ async function simulateRead(method: string, args: any[] = []) {
 }
 
 async function fetchPassport(id: string) {
+  const { nativeToScVal } = await loadStellarReadSdk();
   const key = nativeToScVal(id, { type: "string" });
   const [product, warranty, repairs] = await Promise.all([
     simulateRead("get_product", [key]),
@@ -150,6 +163,8 @@ export default function App() {
       return;
     }
     const { id, name } = passport.product;
+    const { Address, AssembledTransaction, nativeToScVal } = await loadStellarWriteSdk();
+    const { requestAccess, getNetworkDetails, signAuthEntry, signTransaction } = await loadVarialSdk();
     if (!window.confirm(`Record this repair on Testnet?\nProduct: ${name} (${id})\nTechnician: ${wallet}\nSummary: ${summary}\nThe parts reference will be stored as a SHA-256 commitment.`)) return;
     setBusy(true);
     setRepairHash("");
@@ -168,7 +183,7 @@ export default function App() {
       const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(reference)));
       const options = { address: TECHNICIAN_ACCOUNT, networkPassphrase: NETWORK_PASSPHRASE };
       setRepairStatus("Simulating repair record…");
-      const tx = await contract.AssembledTransaction.build({
+      const tx = await AssembledTransaction.build({
         contractId: CONTRACT_ID, rpcUrl: RPC_URL, publicKey: TECHNICIAN_ACCOUNT,
         networkPassphrase: NETWORK_PASSPHRASE, method: "record_repair",
         args: [
@@ -244,6 +259,8 @@ export default function App() {
       return;
     }
     const { id, name } = passport.product;
+    const { Address, AssembledTransaction, nativeToScVal } = await loadStellarWriteSdk();
+    const { requestAccess, getNetworkDetails, signAuthEntry, signTransaction } = await loadVarialSdk();
     const expiryLabel = new Date(newExpiry * 1000).toLocaleDateString(undefined, {
       day: "2-digit", month: "short", year: "numeric", timeZone: "UTC"
     });
@@ -266,7 +283,7 @@ export default function App() {
       if (!Boolean(unwrap(authorized))) throw new Error("This wallet is not authorized as an issuer by the contract.");
       const options = { address: ISSUER_ACCOUNT, networkPassphrase: NETWORK_PASSPHRASE };
       setWarrantyStatus("Simulating warranty extension…");
-      const tx = await contract.AssembledTransaction.build({
+      const tx = await AssembledTransaction.build({
         contractId: CONTRACT_ID, rpcUrl: RPC_URL, publicKey: ISSUER_ACCOUNT,
         networkPassphrase: NETWORK_PASSPHRASE, method: "extend_warranty",
         args: [
@@ -340,6 +357,8 @@ export default function App() {
       setRegistrationStatus("Complete every field before continuing.");
       return;
     }
+    const { Address, AssembledTransaction, StrKey, nativeToScVal } = await loadStellarWriteSdk();
+    const { requestAccess, getNetworkDetails, signAuthEntry, signTransaction } = await loadVarialSdk();
     if (!StrKey.isValidEd25519PublicKey(values.owner)) {
       setRegistrationStatus("Enter a valid Stellar public key for the initial owner.");
       return;
@@ -370,7 +389,7 @@ export default function App() {
       if (!Boolean(unwrap(authorized))) throw new Error("This wallet is not authorized as an issuer by the contract.");
       const options = { address: ISSUER_ACCOUNT, networkPassphrase: NETWORK_PASSPHRASE };
       setRegistrationStatus("Simulating product registration…");
-      const tx = await contract.AssembledTransaction.build({
+      const tx = await AssembledTransaction.build({
         contractId: CONTRACT_ID, rpcUrl: RPC_URL, publicKey: ISSUER_ACCOUNT,
         networkPassphrase: NETWORK_PASSPHRASE, method: "register_product",
         args: [
@@ -441,6 +460,8 @@ export default function App() {
     const address = recipient.trim();
     if (!passport || busy || loading || !wallet || wallet !== passport.product.owner) return;
     const { id, name } = passport.product;
+    const { Address, AssembledTransaction, StrKey, nativeToScVal } = await loadStellarWriteSdk();
+    const { requestAccess, getNetworkDetails, signAuthEntry, signTransaction } = await loadVarialSdk();
     if (!StrKey.isValidEd25519PublicKey(address) || address === wallet) {
       setStatus("Enter a different, valid Stellar public key starting with G.");
       return;
@@ -464,7 +485,7 @@ export default function App() {
       if (before.product.owner !== wallet) throw new Error("Ownership changed. Review the refreshed passport.");
       const options = { address: wallet, networkPassphrase: NETWORK_PASSPHRASE };
       setStatus("Simulating ownership transfer…");
-      const tx = await contract.AssembledTransaction.build({
+      const tx = await AssembledTransaction.build({
         contractId: CONTRACT_ID, rpcUrl: RPC_URL, publicKey: wallet,
         networkPassphrase: NETWORK_PASSPHRASE, method: "transfer_ownership",
         args: [nativeToScVal(id, { type: "string" }), new Address(address).toScVal()],
@@ -554,6 +575,7 @@ export default function App() {
 
   async function connectWallet() {
     try {
+      const { getNetworkDetails, isConnected, requestAccess } = await loadVarialSdk();
       const availability = await isConnected();
       if (!availability.isConnected) {
         setNotice("Varial wallet was not detected. Check that the extension is installed, enabled and unlocked, then refresh ReLoop.");
