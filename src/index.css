@@ -1,0 +1,5 @@
+@import "./App.css";
+
+:root { font-synthesis: none; text-rendering: optimizeLegibility; }
+body { margin: 0; }
+#root { min-height: 100vh; }
