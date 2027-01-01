@@ -14,6 +14,8 @@ const DEMO_PRODUCT_ID = "RELOOP-DEMO-001";
 const READ_ACCOUNT = "GBN46JMIEW7LYL577YGM64MKIV475LNJ3TKWCLBT25VWOEWUMTRF7T67";
 const TECHNICIAN_ACCOUNT = "GBYYCHBXFPCWUX6UQ2EU6KLJXZMJMBTRNV5VM52LUQKUXBYZEQS4VGNR";
 const ISSUER_ACCOUNT = "GAUKPJ3H5Z7NALHA4OJINEVHPWTSL62XQSSUHMY5FHEDJTMPN72FKIL2";
+const PRODUCT_ID_MAX_LENGTH = 80;
+const PRODUCT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 
 let stellarReadPromise: Promise<typeof import("./stellar-read")> | undefined;
 let stellarWritePromise: Promise<typeof import("./stellar-write")> | undefined;
@@ -72,6 +74,10 @@ function shortAddress(value: string) {
   return value ? `${value.slice(0, 6)}…${value.slice(-5)}` : "—";
 }
 
+function isValidProductId(value: string) {
+  return PRODUCT_ID_PATTERN.test(value);
+}
+
 async function simulateRead(method: string, args: any[] = []) {
   const { Contract, RpcServer, scValToNative, TransactionBuilder } = await loadStellarReadSdk();
   const server = new RpcServer(RPC_URL);
@@ -106,16 +112,20 @@ async function fetchPassport(id: string) {
 }
 
 function Button({
-  children, onClick, size = "md", disabled = false
+  children, onClick, size = "md", disabled = false, type = "button"
 }: {
   children: React.ReactNode; onClick?: () => void;
-  size?: "sm" | "md" | "lg"; disabled?: boolean;
+  size?: "sm" | "md" | "lg"; disabled?: boolean; type?: "button" | "submit";
 }) {
   return (
-    <button className={`button button-${size}`} onClick={onClick} disabled={disabled}>
+    <button type={type} className={`button button-${size}`} onClick={onClick} disabled={disabled}>
       {children}
     </button>
   );
+}
+
+function todayUtcDate() {
+  return new Date().toISOString().slice(0, 10);
 }
 
 function StatusBadge({ children, variant = "success" }: {
@@ -357,6 +367,10 @@ export default function App() {
       setRegistrationStatus("Complete every field before continuing.");
       return;
     }
+    if (!isValidProductId(values.id)) {
+      setRegistrationStatus("Use a passport ID of 1-80 letters, numbers, dots, underscores or hyphens. Start with a letter or number.");
+      return;
+    }
     const { Address, AssembledTransaction, StrKey, nativeToScVal } = await loadStellarWriteSdk();
     const { requestAccess, getNetworkDetails, signAuthEntry, signTransaction } = await loadVarialSdk();
     if (!StrKey.isValidEd25519PublicKey(values.owner)) {
@@ -542,8 +556,8 @@ export default function App() {
 
   const loadPassport = useCallback(async (id: string) => {
     const cleanId = id.trim();
-    if (!cleanId) {
-      setLoadError("Enter a product passport ID.");
+    if (!isValidProductId(cleanId)) {
+      setLoadError("Enter a passport ID using 1-80 letters, numbers, dots, underscores or hyphens. Start with a letter or number.");
       return;
     }
     setLoading(true);
@@ -684,9 +698,14 @@ export default function App() {
           </Button>
         </div>
 
-        <div className="toolbar">
-          <div className="search"><Search size={16} /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Enter a passport ID" /></div>
-          <Button size="sm" onClick={() => void loadPassport(query)} disabled={loading || busy}>
+        <form className="toolbar" onSubmit={event => { event.preventDefault(); void loadPassport(query); }}>
+          <div className="search">
+            <Search size={16} />
+            <input required maxLength={PRODUCT_ID_MAX_LENGTH} pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}"
+              title="Use 1-80 letters, numbers, dots, underscores or hyphens. Start with a letter or number."
+              value={query} onChange={e => setQuery(e.target.value)} placeholder="Enter a passport ID" />
+          </div>
+          <Button type="submit" size="sm" disabled={loading || busy || !isValidProductId(query.trim())}>
             <RefreshCw size={14} />{loading ? "Reading…" : "Look up"}
           </Button>
           <div className="tabs" role="tablist" aria-label="Filter passports">
@@ -696,7 +715,7 @@ export default function App() {
               </button>
             ))}
           </div>
-        </div>
+        </form>
 
         {loading && <div className="empty"><RefreshCw size={22} /><b>Reading Soroban contract…</b><span>Fetching product, warranty and repair history from Stellar Testnet.</span></div>}
         {!loading && loadError && <div className="empty"><CircleHelp size={24} /><b>Passport could not be loaded</b><span>{loadError}</span></div>}
@@ -742,7 +761,7 @@ export default function App() {
             <p>Current owner <code>{product.owner}</code></p>
             {wallet === product.owner && wallet ? <>
               <label>Recipient’s Stellar public key
-                <input placeholder="G…" autoComplete="off" spellCheck={false}
+                <input required maxLength={56} pattern="G[A-Z2-7]{55}" title="Enter a valid Stellar public key starting with G." placeholder="G…" autoComplete="off" spellCheck={false}
                   disabled={busy} value={recipient} onChange={e => setRecipient(e.target.value)} />
               </label>
               <Button disabled={busy || !recipient.trim()} onClick={transfer}>
@@ -760,7 +779,7 @@ export default function App() {
             {wallet === ISSUER_ACCOUNT && product.issuer === ISSUER_ACCOUNT ? <>
               <p>Original issuer <code>{ISSUER_ACCOUNT}</code></p>
               <label>New warranty expiry
-                <input type="date" min={new Date(product.warrantyExpiry * 1000).toISOString().slice(0, 10)}
+                <input required type="date" min={new Date(product.warrantyExpiry * 1000).toISOString().slice(0, 10)}
                   disabled={busy} value={warrantyDate} onChange={e => setWarrantyDate(e.target.value)} />
               </label>
               <p className="fieldHint">The new expiry must be later than the current one. Warranty expiry dates are public on-chain.</p>
@@ -778,31 +797,31 @@ export default function App() {
             {wallet === ISSUER_ACCOUNT ? <>
               <p>Authorized issuer <code>{ISSUER_ACCOUNT}</code></p>
               <label>Passport ID
-                <input maxLength={80} placeholder="Unique product ID" disabled={busy}
+                <input required maxLength={PRODUCT_ID_MAX_LENGTH} pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,79}" title="Use 1-80 letters, numbers, dots, underscores or hyphens. Start with a letter or number." placeholder="Unique product ID" disabled={busy}
                   value={registration.id} onChange={e => setRegistration({ ...registration, id: e.target.value })} />
               </label>
               <label>Product name
-                <input maxLength={120} placeholder="Product name" disabled={busy}
+                <input required maxLength={120} placeholder="Product name" disabled={busy}
                   value={registration.name} onChange={e => setRegistration({ ...registration, name: e.target.value })} />
               </label>
               <label>Category
-                <input maxLength={80} placeholder="Category" disabled={busy}
+                <input required maxLength={80} placeholder="Category" disabled={busy}
                   value={registration.category} onChange={e => setRegistration({ ...registration, category: e.target.value })} />
               </label>
               <label>Manufacturer
-                <input maxLength={120} placeholder="Manufacturer" disabled={busy}
+                <input required maxLength={120} placeholder="Manufacturer" disabled={busy}
                   value={registration.manufacturer} onChange={e => setRegistration({ ...registration, manufacturer: e.target.value })} />
               </label>
               <label>Initial owner’s Stellar public key
-                <input maxLength={56} placeholder="G…" autoComplete="off" spellCheck={false} disabled={busy}
+                <input required maxLength={56} pattern="G[A-Z2-7]{55}" title="Enter a valid Stellar public key starting with G." placeholder="G…" autoComplete="off" spellCheck={false} disabled={busy}
                   value={registration.owner} onChange={e => setRegistration({ ...registration, owner: e.target.value })} />
               </label>
               <label>Serial reference
-                <input maxLength={240} placeholder="Private service or serial reference" disabled={busy}
+                <input required maxLength={240} placeholder="Private service or serial reference" disabled={busy}
                   value={registration.serialReference} onChange={e => setRegistration({ ...registration, serialReference: e.target.value })} />
               </label>
               <label>Initial warranty expiry
-                <input type="date" disabled={busy} value={registration.expiry}
+                <input required type="date" min={todayUtcDate()} disabled={busy} value={registration.expiry}
                   onChange={e => setRegistration({ ...registration, expiry: e.target.value })} />
               </label>
               <p className="fieldHint">Product details are public on-chain. Only a SHA-256 hash of the serial reference is stored, and short or guessable references may be revealed. Do not enter confidential data.</p>
@@ -820,11 +839,11 @@ export default function App() {
             {wallet === TECHNICIAN_ACCOUNT ? <>
               <p>Authorized technician <code>{TECHNICIAN_ACCOUNT}</code></p>
               <label>Repair summary
-                <input maxLength={240} placeholder="Describe the work completed"
+                <input required maxLength={240} placeholder="Describe the work completed"
                   disabled={busy} value={repairSummary} onChange={e => setRepairSummary(e.target.value)} />
               </label>
               <label>Parts reference
-                <input maxLength={240} placeholder="Internal parts or service reference"
+                <input required maxLength={240} placeholder="Internal parts or service reference"
                   disabled={busy} value={partsReference} onChange={e => setPartsReference(e.target.value)} />
               </label>
               <p className="fieldHint">The summary is public on-chain. The parts reference is stored as a public SHA-256 hash, which can reveal short or guessable values. Keep confidential details out of both fields and retain the original reference in your service records.</p>
